@@ -17,6 +17,12 @@
   const ROW_SELECTOR = 'main > div > div.w-full.flex.flex-col';
   const FAST_RE = /watch aew fast channel/i;
 
+  function isHomeRoute() {
+    const path = window.location.pathname || '/';
+    if (path.startsWith('/video')) return false;
+    return path === '/' || path === '';
+  }
+
   const SECTION_PRIORITY = [
     { match: /what's new/i, order: 10, category: 'aew', cleanTitle: "What's New" },
     { match: /live & upcoming/i, order: 15, category: 'live', cleanTitle: 'Live & Upcoming' },
@@ -85,6 +91,7 @@
       /* Hide hero immediately via CSS before JS runs */
       ${CONFIG.removeHero ? `[id="${HERO_ID}"], div:has(> [id="${HERO_ID}"]) { display: none !important; }` : ''}
       .myaew-hidden { display: none !important; }
+      html.myaew-cinema-active #myaew-hub-bar { display: none !important; }
 
       /* Fix the site's lazy-load opacity/transform bug */
       main > div > div > div.w-full.flex.flex-col.relative {
@@ -500,6 +507,11 @@
 
   // ------------------------------------------------------------ 5. HUB & SEARCH
   function buildHubAndSearchBar() {
+    if (!isHomeRoute()) {
+      document.getElementById('myaew-hub-bar')?.remove();
+      return;
+    }
+
     const mainColumn = getMain();
     if (!mainColumn || document.getElementById('myaew-hub-bar')) return;
 
@@ -566,6 +578,11 @@
 
   function runUpdate() {
     rafScheduled = false;
+    if (!isHomeRoute()) {
+      document.getElementById('myaew-hub-bar')?.remove();
+      return;
+    }
+
     injectStyles();
     if (!getMain()) return;
 
@@ -583,7 +600,23 @@
     }
   }
 
+  const origPushState = history.pushState;
+  const origReplaceState = history.replaceState;
+  history.pushState = function () {
+    origPushState.apply(this, arguments);
+    scheduleUpdate();
+  };
+  history.replaceState = function () {
+    origReplaceState.apply(this, arguments);
+    scheduleUpdate();
+  };
+  window.addEventListener('popstate', scheduleUpdate);
+
   function boot() {
+    if (!isHomeRoute()) {
+      document.getElementById('myaew-hub-bar')?.remove();
+      return;
+    }
     if (getMain()) {
       runUpdate();
     } else {
