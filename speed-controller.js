@@ -1,4 +1,31 @@
 (() => {
+  const DEFAULT_SETTINGS = {
+    speedController: true,
+    speedScope: "all",
+  };
+
+  let settings = { ...DEFAULT_SETTINGS };
+
+  function readSettings() {
+    try {
+      const raw = document.documentElement?.dataset?.myaewSettings;
+      if (raw) {
+        return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+      }
+    } catch (e) {}
+    return { ...DEFAULT_SETTINGS };
+  }
+
+  function isVideoRoute() {
+    return window.location.pathname.includes("/video");
+  }
+
+  function isSpeedControllerAllowed() {
+    if (!settings.speedController) return false;
+    if (settings.speedScope === "video") return isVideoRoute();
+    return true;
+  }
+
   // --- 1. BITMOVIN PLAYER & BUFFER BOOSTER ---
   const getBitmovinPlayer = () => {
     const wrapper = document.querySelector('.bitmovinplayer-container') || document.querySelector('.bm-wrapper');
@@ -25,9 +52,9 @@
   };
 
   let isFastSeeking = false;
-  setBitmovinBufferTarget(120);
   setInterval(() => {
-    if (!isFastSeeking) setBitmovinBufferTarget(120);
+    if (!isSpeedControllerAllowed() || isFastSeeking) return;
+    setBitmovinBufferTarget(120);
   }, 4000);
 
   // --- 2. CONFIG & STATE ---
@@ -46,6 +73,7 @@
   let isInternalSpeedChange = false;
   let isSmartSpeedEnabled = false;
   let isAutoSkipBreakEnabled = true;
+  let wasControllerActive = false;
 
   try {
     const saved = localStorage.getItem("myaew_playback_speed");
@@ -101,6 +129,7 @@
   }
 
   function showSkipPill(video, targetTime) {
+    if (!isSpeedControllerAllowed()) return;
     detectedBreakEnd = targetTime;
     if (activeSkipPill) return;
 
@@ -122,6 +151,7 @@
   // Fast-Start Seek: Drops forward buffer target to 4s & rate to 1.0x during the seek
   // so Bitmovin plays the first .m4s keyframe chunk in ~1s instead of stalling for 10s+
   function executeFastSkip(video, targetTime) {
+    if (!isSpeedControllerAllowed()) return;
     const skippedSec = Math.round(targetTime - video.currentTime);
     if (skippedSec < 10) return;
 
@@ -150,6 +180,7 @@
       video.removeEventListener('playing', restoreAfterSeek);
       setTimeout(() => {
         isFastSeeking = false;
+        if (!isSpeedControllerAllowed()) return;
         const restoreRate = isSmartSpeedEnabled ? 1.0 : currentSavedSpeed;
         setVideoSpeed(video, restoreRate || savedRate, false);
         setBitmovinBufferTarget(120);
@@ -201,7 +232,7 @@
   }
 
   async function checkBreakStatus(video) {
-    if (isScanningBreak || isFastSeeking || !video || !isFinite(video.duration)) return;
+    if (!isSpeedControllerAllowed() || isScanningBreak || isFastSeeking || !video || !isFinite(video.duration)) return;
     if (Date.now() - lastSkipWallTime < 6000) return;
 
     // If we already found a break and the pill is visible, hide pill if user passed it
@@ -261,6 +292,7 @@
       }
 
       if (resumeSegmentStart && resumeSegmentStart > video.currentTime + 15) {
+        if (!isSpeedControllerAllowed()) return;
         // Align directly to the segment boundary (resumeSegmentStart) for instant keyframe decode!
         if (isAutoSkipBreakEnabled) {
           executeFastSkip(video, resumeSegmentStart);
@@ -275,6 +307,7 @@
   }
 
   setInterval(() => {
+    if (!isSpeedControllerAllowed()) return;
     const video = document.querySelector("video");
     if (video && !video.paused && video.readyState >= 2) {
       checkBreakStatus(video);
@@ -296,7 +329,7 @@
   }
 
   function manageSmartSpeed() {
-    if (!isSmartSpeedEnabled || isFastSeeking) return;
+    if (!isSpeedControllerAllowed() || !isSmartSpeedEnabled || isFastSeeking) return;
 
     document.querySelectorAll("video").forEach((video) => {
       if (video.paused || video.readyState === 0) return;
@@ -325,7 +358,7 @@
   setInterval(manageSmartSpeed, 2500);
 
   function applySpeedToAllVideos(speed) {
-    if (isSmartSpeedEnabled) return;
+    if (!isSpeedControllerAllowed() || isSmartSpeedEnabled) return;
     document.querySelectorAll("video").forEach((video) => {
       isInternalSpeedChange = true;
       video.playbackRate = speed;
@@ -416,6 +449,7 @@
 
   function createSpeedPopup(video, triggerBtn) {
     closePopup();
+    if (!isSpeedControllerAllowed()) return;
 
     const popup = document.createElement("div");
     popup.className = "myaew-speed-popup";
@@ -597,7 +631,9 @@
     processedVideos.add(video);
 
     if (!isSmartSpeedEnabled && currentSavedSpeed !== 1.0) {
+      isInternalSpeedChange = true;
       video.playbackRate = currentSavedSpeed;
+      isInternalSpeedChange = false;
     }
 
     const speedBtn = document.createElement("button");
@@ -629,14 +665,17 @@
 
     // Note: Removed the old 2.5s video.pause() hold on "waiting" that caused 10s+ seek delays!
     video.addEventListener("waiting", () => {
-      if (isSmartSpeedEnabled && !isFastSeeking) setVideoSpeed(video, 1.0, false);
+      if (isSpeedControllerAllowed() && isSmartSpeedEnabled && !isFastSeeking) {
+        setVideoSpeed(video, 1.0, false);
+      }
     });
 
     let rateDebounce = null;
     video.addEventListener("ratechange", () => {
-      if (isInternalSpeedChange || isFastSeeking) return;
+      if (!isSpeedControllerAllowed() || isInternalSpeedChange || isFastSeeking) return;
       clearTimeout(rateDebounce);
       rateDebounce = setTimeout(() => {
+        if (!isSpeedControllerAllowed()) return;
         if (!isSmartSpeedEnabled && currentSavedSpeed && Math.abs(video.playbackRate - currentSavedSpeed) > 0.01) {
           isInternalSpeedChange = true;
           video.playbackRate = currentSavedSpeed;
@@ -647,20 +686,75 @@
     });
 
     video.addEventListener("play", () => {
+      if (!isSpeedControllerAllowed()) return;
       if (isSmartSpeedEnabled) setTimeout(manageSmartSpeed, 50);
       else if (currentSavedSpeed && Math.abs(video.playbackRate - currentSavedSpeed) > 0.01) {
+        isInternalSpeedChange = true;
         video.playbackRate = currentSavedSpeed;
+        isInternalSpeedChange = false;
       }
     });
   }
 
+  function teardownSpeedController() {
+    closePopup();
+    removeSkipPill();
+    document.querySelector(".myaew-skip-toast")?.remove();
+
+    document.querySelectorAll(".myaew-speed-btn, .myaew-pip-btn").forEach((el) => el.remove());
+
+    if (wasControllerActive) {
+      document.querySelectorAll("video").forEach((video) => {
+        if (video.playbackRate !== 1.0) {
+          isInternalSpeedChange = true;
+          video.playbackRate = 1.0;
+          isInternalSpeedChange = false;
+        }
+      });
+    }
+    wasControllerActive = false;
+  }
+
   function scanAndAttachVideos() {
+    settings = readSettings();
+
+    if (!isSpeedControllerAllowed()) {
+      teardownSpeedController();
+      return;
+    }
+
+    const reactivating = !wasControllerActive;
+    wasControllerActive = true;
+    setBitmovinBufferTarget(120);
+
     document.querySelectorAll("video").forEach((video) => {
       enableVideoPiPCompatibility(video);
-      if (!processedVideos.has(video)) setupVideoController(video);
-      else if (video._speedBtn) placeControlButtons(video, video._speedBtn, video._pipBtn);
+      if (!processedVideos.has(video)) {
+        setupVideoController(video);
+      } else {
+        if (video._speedBtn) placeControlButtons(video, video._speedBtn, video._pipBtn);
+        if (reactivating && !isSmartSpeedEnabled && currentSavedSpeed && Math.abs(video.playbackRate - currentSavedSpeed) > 0.01) {
+          isInternalSpeedChange = true;
+          video.playbackRate = currentSavedSpeed;
+          isInternalSpeedChange = false;
+        }
+      }
     });
   }
+
+  const notifyNavigation = () => setTimeout(scanAndAttachVideos, 50);
+  const origPushState = history.pushState;
+  const origReplaceState = history.replaceState;
+  history.pushState = function () {
+    origPushState.apply(this, arguments);
+    notifyNavigation();
+  };
+  history.replaceState = function () {
+    origReplaceState.apply(this, arguments);
+    notifyNavigation();
+  };
+  window.addEventListener("popstate", notifyNavigation);
+  window.addEventListener("myaew:settings-updated", scanAndAttachVideos);
 
   document.addEventListener("fullscreenchange", () => {
     closePopup();
@@ -669,6 +763,11 @@
   document.addEventListener("click", () => closePopup());
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePopup(); });
 
-  new MutationObserver(scanAndAttachVideos).observe(document.documentElement, { childList: true, subtree: true });
+  new MutationObserver(() => {
+    if (isSpeedControllerAllowed()) scanAndAttachVideos();
+  }).observe(document.documentElement, { childList: true, subtree: true });
+
+  settings = readSettings();
+  window.dispatchEvent(new Event("myaew:request-settings"));
   scanAndAttachVideos();
 })();

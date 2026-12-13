@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MyAEW Plus Settings</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="popup-shell">
+    <header class="popup-header">
+      <div class="brand">
+        <img src="icons/icon48.png" alt="MyAEW Plus" class="brand-icon" />
+        <div class="brand-text">
+          <h1>MyAEW Plus</h1>
+          <span class="subtitle">Feature & Route Controls</span>
+        </div>
+      </div>
+      <span class="version-pill" id="version-badge">v1.3.0</span>
+    </header>
+
+    <main class="feature-list">
+      <!-- Homescreen UI -->
+      <section class="feature-card" data-feature="homescreenUI">
+        <div class="card-top">
+          <div class="card-info">
+            <div class="card-title-row">
+              <h2>Homescreen UI</h2>
+              <span class="route-tag" id="badge-homescreenMode">Default</span>
+            </div>
+            <p>Pill category bar, Continue Watching & custom layout builder.</p>
+          </div>
+          <label class="switch" aria-label="Toggle Homescreen UI">
+            <input type="checkbox" id="toggle-homescreenUI" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="homescreen-body" id="sub-homescreenUI">
+          <div class="scope-row">
+            <span class="scope-label">Layout</span>
+            <div class="segmented" role="group" aria-label="Homescreen layout mode">
+              <button type="button" class="seg-btn" data-key="homescreenMode" data-val="default">Default</button>
+              <button type="button" class="seg-btn" data-key="homescreenMode" data-val="custom">Custom</button>
+            </div>
+          </div>
+
+          <!-- Default Homescreen Options -->
+          <div class="card-suboptions" id="homescreen-default-panel">
+            <label class="chip-toggle">
+              <input type="checkbox" id="opt-hideHero" />
+              <span>Hide Hero</span>
+            </label>
+            <label class="chip-toggle">
+              <input type="checkbox" id="opt-hideFastChannel" />
+              <span>Hide FAST</span>
+            </label>
+            <label class="chip-toggle">
+              <input type="checkbox" id="opt-hidePromoBanners" />
+              <span>Hide Promos</span>
+            </label>
+            <label class="chip-toggle">
+              <input type="checkbox" id="opt-enableContinueWatching" />
+              <span>Continue Watching</span>
+            </label>
+          </div>
+
+          <!-- Custom Homescreen Builder -->
+          <div class="custom-builder" id="homescreen-custom-panel" hidden>
+            <div class="builder-toolbar">
+              <div class="builder-actions">
+                <button type="button" class="mini-btn" id="btn-start-blank">Start Blank</button>
+                <button type="button" class="mini-btn" id="btn-load-starter">Starter</button>
+                <button type="button" class="mini-btn" id="btn-select-all">All</button>
+              </div>
+              <label class="chip-toggle chip-compact">
+                <input type="checkbox" id="opt-showCustomHubBar" />
+                <span>Pill Bar</span>
+              </label>
+            </div>
+
+            <div class="builder-block">
+              <div class="builder-label-row">
+                <span class="builder-label">Your Homescreen Order</span>
+                <span class="builder-count" id="custom-selected-count">0 selected</span>
+              </div>
+              <div class="selected-list" id="custom-selected-list"></div>
+            </div>
+
+            <div class="builder-block">
+              <div class="builder-label-row">
+                <span class="builder-label">Pick Categories & Sections</span>
+              </div>
+              <div class="cat-filter-row" id="custom-cat-filters"></div>
+              <div class="catalog-grid" id="custom-catalog-list"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Media UI -->
+      <section class="feature-card" data-feature="mediaUI">
+        <div class="card-top">
+          <div class="card-info">
+            <div class="card-title-row">
+              <h2>Media UI</h2>
+              <span class="route-tag" id="badge-mediaScope">Video Pages</span>
+            </div>
+            <p>Full-window cinema theater mode & integrated top overlay.</p>
+          </div>
+          <label class="switch" aria-label="Toggle Media UI">
+            <input type="checkbox" id="toggle-mediaUI" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="scope-row" id="sub-mediaUI">
+          <span class="scope-label">Active on</span>
+          <div class="segmented" role="group" aria-label="Media UI active scope">
+            <button type="button" class="seg-btn" data-key="mediaScope" data-val="video">Video Pages</button>
+            <button type="button" class="seg-btn" data-key="mediaScope" data-val="any">Any Player</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Speed Controller -->
+      <section class="feature-card" data-feature="speedController">
+        <div class="card-top">
+          <div class="card-info">
+            <div class="card-title-row">
+              <h2>Speed Controller</h2>
+              <span class="route-tag" id="badge-speedScope">All MyAEW</span>
+            </div>
+            <p>Playback speed popup, smart buffer speed, PiP & break skipper.</p>
+          </div>
+          <label class="switch" aria-label="Toggle Speed Controller">
+            <input type="checkbox" id="toggle-speedController" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="scope-row" id="sub-speedController">
+          <span class="scope-label">Active on</span>
+          <div class="segmented" role="group" aria-label="Speed Controller active scope">
+            <button type="button" class="seg-btn" data-key="speedScope" data-val="all">All MyAEW</button>
+            <button type="button" class="seg-btn" data-key="speedScope" data-val="video">Video Only</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="popup-footer">
+      <span class="status-text" id="status-text">Changes apply live</span>
+      <button type="button" class="reset-btn" id="reset-btn">Reset</button>
+    </footer>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

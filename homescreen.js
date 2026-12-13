@@ -1,68 +1,140 @@
-// ==UserScript==
-// @name         MyAEW Homescreen Customizer (v8.3 - Static Header & Pill Bar)
-// @match        https://www.watchaew.com/*
-// @match        https://*.myaew.com/*
-// @run-at       document-start
-// ==/UserScript==
-
 (() => {
-  const CONFIG = {
-    removeHero: true,
-    removeFastChannel: true,
+  if (window.self !== window.top) return;
+
+  const DEFAULT_CUSTOM_SECTIONS = [
+    'continue-watching',
+    'whats-new',
+    'live-upcoming',
+    'upcoming-ppvs',
+    'dynamite-collision',
+    'ring-of-honor',
+    'ppv-archive',
+  ];
+
+  const DEFAULT_SETTINGS = {
+    homescreenUI: true,
+    hideHero: true,
+    hideFastChannel: true,
     hidePromoBanners: true,
     enableContinueWatching: true,
+    homescreenMode: 'default',
+    customSections: DEFAULT_CUSTOM_SECTIONS.slice(),
+    showCustomHubBar: false,
   };
+
+  let settings = { ...DEFAULT_SETTINGS };
+
+  function readSettings() {
+    try {
+      const raw = document.documentElement?.dataset?.myaewSettings;
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const merged = { ...DEFAULT_SETTINGS, ...parsed };
+        if (!Array.isArray(merged.customSections)) {
+          merged.customSections = DEFAULT_CUSTOM_SECTIONS.slice();
+        }
+        return merged;
+      }
+    } catch (e) {}
+    return { ...DEFAULT_SETTINGS };
+  }
 
   const HERO_ID = 'fc7b02e2-2c71-44c3-81bd-11cd3e6348ab_block';
   const ROW_SELECTOR = 'main > div > div.w-full.flex.flex-col';
   const FAST_RE = /watch aew fast channel/i;
+  const PROMO_TITLE_RE = /coming soon|click here!/i;
 
   function isHomeRoute() {
-    const path = window.location.pathname || '/';
-    if (path.startsWith('/video')) return false;
-    return path === '/' || path === '';
+    const path = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
+    return path === '/';
   }
 
-  const SECTION_PRIORITY = [
-    { match: /what's new/i, order: 10, category: 'aew', cleanTitle: "What's New" },
-    { match: /live & upcoming/i, order: 15, category: 'live', cleanTitle: 'Live & Upcoming' },
-    { match: /full gear|on sale now/i, order: 20, category: 'ppv', cleanTitle: 'Featured Event: Full Gear' },
-    { match: /upcoming pay per views/i, order: 25, category: 'ppv', cleanTitle: 'Upcoming Pay-Per-Views' },
-    { match: /dynamite & collision archive/i, order: 30, category: 'aew', cleanTitle: 'Dynamite & Collision' },
-    { match: /ring of honor/i, order: 31, category: 'aew', cleanTitle: 'Ring of Honor' },
-    { match: /2026 ppvs/i, order: 35, category: 'ppv', cleanTitle: '2026 Pay-Per-Views' },
-    { match: /ppv archive/i, order: 40, category: 'ppv', cleanTitle: 'PPV Archive' },
-    { match: /previous ppv events/i, order: 45, category: 'ppv', cleanTitle: 'Partner & Previous PPVs' },
-    { match: /memorable matches/i, order: 55, category: 'aew', cleanTitle: 'Memorable Matches' },
-    { match: /blood and guts/i, order: 60, category: 'aew', cleanTitle: 'Blood & Guts' },
-    { match: /full gear.*saturday/i, order: 65, category: 'ppv', cleanTitle: 'Road to Full Gear' },
-    { match: /aew dark & elevation/i, order: 70, category: 'aew', cleanTitle: 'Dark & Elevation' },
-    { match: /close up/i, order: 75, category: 'originals', cleanTitle: 'Close Up w/ Renee Paquette' },
-    { match: /hey! \(ew\)/i, order: 80, category: 'originals', cleanTitle: 'Hey! (EW)' },
-    { match: /podcasts/i, order: 85, category: 'originals', cleanTitle: 'Podcasts' },
-    { match: /cmll/i, order: 90, category: 'indies', cleanTitle: 'CMLL Lucha Libre' },
-    { match: /maple leaf pro/i, order: 95, category: 'indies', cleanTitle: 'Maple Leaf Pro Wrestling' },
-    { match: /pro wrestling: eve/i, order: 100, category: 'indies', cleanTitle: 'Pro-Wrestling: EVE' },
-    { match: /1fw/i, order: 105, category: 'indies', cleanTitle: '1FW (Atlanta)' },
-    { match: /myaew\+ matches/i, order: 110, category: 'indies', cleanTitle: 'MyAEW+ Partner Spotlight' },
-    { match: /full schedule/i, order: 130, category: 'live', cleanTitle: 'Broadcast Schedule' },
+  function toTitleCase(str) {
+    return str
+      .toLowerCase()
+      .replace(/\b([a-z])/g, (m, c) => c.toUpperCase())
+      .replace(/\b(Aew|Roh|Gcw|Cmll|Ppv|Ppvs|Myaew|Tv|1fw|Mlp|Eve|Uwn|Wxw|Tjpw)\b/g, (m) => m.toUpperCase());
+  }
+
+  function slugify(str) {
+    return str
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 48);
+  }
+
+  const SECTION_RULES = [
+    { id: 'whats-new', match: /what's new/i, order: 10, category: 'aew', cleanTitle: () => "What's New" },
+    { id: 'live-upcoming', match: /live\s*&\s*upcoming/i, order: 15, category: 'live', cleanTitle: () => 'Live & Upcoming' },
+    {
+      id: 'featured-event',
+      match: /on sale now/i,
+      order: 20,
+      category: 'ppv',
+      cleanTitle: (raw) => {
+        const base = raw.replace(/\s*on sale now!?\s*$/i, '').trim();
+        return base ? `Featured Event: ${toTitleCase(base)}` : 'Featured Event';
+      },
+    },
+    {
+      id: 'classic-ppv-matches',
+      match: /relive classic|before the .*ppv/i,
+      order: 22,
+      category: 'ppv',
+      cleanTitle: (raw) => {
+        const m = raw.match(/relive classic\s+(.+?)\s+matches/i);
+        return m ? `Classic ${m[1].trim()} Matches` : raw;
+      },
+    },
+    { id: 'upcoming-ppvs', match: /upcoming.*(pay[- ]per[- ]views?|ppvs?)/i, order: 25, category: 'ppv', cleanTitle: () => 'Upcoming Live PPVs' },
+    { id: 'dynamite-collision', match: /dynamite\s*&\s*collision/i, order: 30, category: 'aew', cleanTitle: () => 'Dynamite & Collision' },
+    { id: 'ring-of-honor', match: /ring of honor|\broh\b/i, order: 31, category: 'aew', cleanTitle: () => 'Ring of Honor' },
+    {
+      id: 'yearly-ppvs',
+      match: /\b(20\d{2})\s+ppvs?\b/i,
+      order: 35,
+      category: 'ppv',
+      cleanTitle: (raw) => {
+        const m = raw.match(/\b(20\d{2})\b/);
+        return m ? `${m[1]} Pay-Per-Views` : 'Pay-Per-Views';
+      },
+    },
+    { id: 'ppv-archive', match: /ppv archive/i, order: 40, category: 'ppv', cleanTitle: () => 'PPV Archive' },
+    { id: 'previous-ppvs', match: /previous ppv events/i, order: 45, category: 'ppv', cleanTitle: () => 'Partner & Previous PPVs' },
+    { id: 'memorable-matches', match: /memorable matches/i, order: 55, category: 'aew', cleanTitle: () => 'Memorable Matches' },
+    { id: 'blood-and-guts', match: /blood (?:and|&) guts/i, order: 60, category: 'aew', cleanTitle: () => 'Blood & Guts' },
+    { id: 'dark-elevation', match: /dark\s*&\s*elevation/i, order: 70, category: 'aew', cleanTitle: () => 'Dark & Elevation' },
+    { id: 'toni-storm-tapes', match: /toni storm tapes/i, order: 72, category: 'originals', cleanTitle: () => 'Toni Storm Tapes' },
+    { id: 'close-up', match: /close up/i, order: 75, category: 'originals', cleanTitle: () => 'Close Up w/ Renee Paquette' },
+    { id: 'hey-ew', match: /hey!\s*\(ew\)/i, order: 80, category: 'originals', cleanTitle: () => 'Hey! (EW)' },
+    { id: 'podcasts', match: /podcasts/i, order: 85, category: 'originals', cleanTitle: () => 'Podcasts' },
+    { id: 'upcoming-gcw', match: /upcoming\s+gcw|\bgcw\b/i, order: 88, category: 'indies', cleanTitle: () => 'Upcoming GCW on MyAEW' },
+    { id: 'cmll', match: /cmll/i, order: 90, category: 'indies', cleanTitle: () => 'CMLL Lucha Libre' },
+    { id: 'maple-leaf-pro', match: /maple leaf pro/i, order: 95, category: 'indies', cleanTitle: () => 'Maple Leaf Pro Wrestling' },
+    { id: 'pro-wrestling-eve', match: /pro[- ]?wrestling:\s*eve/i, order: 100, category: 'indies', cleanTitle: () => 'Pro-Wrestling: EVE' },
+    { id: '1fw', match: /1fw/i, order: 105, category: 'indies', cleanTitle: () => '1FW (Atlanta)' },
+    { id: 'myaew-plus-spotlight', match: /myaew\+\s*matches/i, order: 110, category: 'indies', cleanTitle: () => 'MyAEW+ Partner Spotlight' },
+    { id: 'broadcast-schedule', match: /full schedule/i, order: 130, category: 'live', cleanTitle: () => 'Broadcast Schedule' },
   ];
 
-  // ------------------------------------------------------------------ 1. INSTANT CSS
+  // ------------------------------------------------------------------ 1. SCOPED CSS
   function injectStyles() {
-    if (document.getElementById('myaew-plus-styles')) return;
+    if (!document.getElementById('myaew-plus-font')) {
+      const font = document.createElement('link');
+      font.id = 'myaew-plus-font';
+      font.rel = 'stylesheet';
+      font.href =
+        'https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap';
+      (document.head || document.documentElement).appendChild(font);
+    }
 
-    const font = document.createElement('link');
-    font.id = 'myaew-plus-font';
-    font.rel = 'stylesheet';
-    font.href =
-      'https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap';
-    (document.head || document.documentElement).appendChild(font);
+    if (document.getElementById('myaew-plus-styles')) return;
 
     const style = document.createElement('style');
     style.id = 'myaew-plus-styles';
     style.textContent = `
-      :root {
+      html.myaew-home-active {
         --aew-bg: #0a0a0b;
         --aew-bg-lift: #101012;
         --aew-surface: #16161a;
@@ -81,43 +153,59 @@
         --aew-ease: cubic-bezier(0.22, 0.8, 0.24, 1);
       }
 
-      html, body {
+      html.myaew-home-active,
+      html.myaew-home-active body {
         background-color: var(--aew-bg) !important;
         background-image: linear-gradient(180deg, var(--aew-bg-lift) 0, var(--aew-bg) 420px) !important;
         background-repeat: no-repeat !important;
         overflow-x: clip !important;
       }
 
-      /* Hide hero immediately via CSS before JS runs */
-      ${CONFIG.removeHero ? `[id="${HERO_ID}"], div:has(> [id="${HERO_ID}"]) { display: none !important; }` : ''}
-      .myaew-hidden { display: none !important; }
+      html.myaew-home-active .myaew-hidden { display: none !important; }
       html.myaew-cinema-active #myaew-hub-bar { display: none !important; }
 
-      /* Fix the site's lazy-load opacity/transform bug */
-      main > div > div > div.w-full.flex.flex-col.relative {
+      /* Keep pending Vue lazy-load sentinels in layout (never display:none) so IntersectionObserver fires */
+      html.myaew-home-active .myaew-pending-stealth {
+        height: 6px !important;
+        min-height: 6px !important;
+        max-height: 6px !important;
+        overflow: hidden !important;
+        opacity: 0 !important;
+        pointer-events: none !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+      html.myaew-home-active .myaew-pending-stealth * {
+        min-height: 0 !important;
+      }
+
+      /* Fix site lazy-load opacity/transform stall after reordering */
+      html.myaew-home-active main > div > div > div.w-full.flex.flex-col.relative:not(.myaew-pending-stealth) {
         opacity: 1 !important;
         transform: none !important;
       }
 
-      /* Kill native scrollbars under rows */
-      .schedule-carousel *, .video-list-container *, .swiper, .swiper-wrapper {
+      /* Hide native scrollbars under carousels */
+      html.myaew-home-active .schedule-carousel *,
+      html.myaew-home-active .video-list-container *,
+      html.myaew-home-active .swiper,
+      html.myaew-home-active .swiper-wrapper {
         scrollbar-width: none !important;
         -ms-overflow-style: none !important;
       }
-      .schedule-carousel *::-webkit-scrollbar,
-      .video-list-container *::-webkit-scrollbar,
-      .swiper::-webkit-scrollbar,
-      .swiper-wrapper::-webkit-scrollbar {
+      html.myaew-home-active .schedule-carousel *::-webkit-scrollbar,
+      html.myaew-home-active .video-list-container *::-webkit-scrollbar,
+      html.myaew-home-active .swiper::-webkit-scrollbar,
+      html.myaew-home-active .swiper-wrapper::-webkit-scrollbar {
         display: none !important;
         height: 0 !important;
         width: 0 !important;
       }
 
-      /* Visible keyboard focus everywhere we touch */
-      .myaew-tab:focus-visible,
-      .myaew-cw-btn:focus-visible,
-      .schedule-tile:focus-visible,
-      .schedule-tile a:focus-visible {
+      html.myaew-home-active .myaew-tab:focus-visible,
+      html.myaew-home-active .myaew-cw-btn:focus-visible,
+      html.myaew-home-active .schedule-tile:focus-visible,
+      html.myaew-home-active .schedule-tile a:focus-visible {
         outline: 2px solid var(--aew-gold) !important;
         outline-offset: 3px !important;
       }
@@ -134,7 +222,7 @@
         margin: 14px auto 6px;
         padding: 6px;
         border-radius: 999px;
-        background: rgba(34, 34, 38, 0.78);
+        background: rgba(34, 34, 38, 0.82);
         border: 1px solid rgba(255, 255, 255, 0.1);
         box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
         backdrop-filter: blur(18px) saturate(150%);
@@ -172,24 +260,22 @@
       }
 
       /* ---------- Rows ---------- */
-      .schedule-carousel,
-      .video-list-container,
-      .myaew-custom-row,
-      main > div > div.w-full.flex.flex-col > div > div {
-        padding-left: var(--aew-edge) !important;
-        padding-right: var(--aew-edge) !important;
-        margin-left: 0 !important;
-        margin-right: 0 !important;
+      html.myaew-home-active main > div > div.w-full.flex.flex-col > div > div > .schedule-carousel,
+      html.myaew-home-active main > div > div.w-full.flex.flex-col > div > div > .video-list-container,
+      html.myaew-home-active .myaew-custom-row {
+        padding: 18px var(--aew-edge) 4px var(--aew-edge) !important;
+        margin: 0 !important;
         box-sizing: border-box !important;
+        overflow-x: clip !important;
       }
 
-      .schedule-carousel, .video-list-container, .myaew-custom-row {
-        padding-top: 18px !important;
-        padding-bottom: 4px !important;
+      html.myaew-home-active .video-list-container > .schedule-carousel {
+        padding: 0 !important;
+        margin: 0 !important;
       }
 
-      /* Section titles: condensed display type with a rule that runs to the edge */
-      .heading-font-size {
+      /* Section titles */
+      html.myaew-home-active .heading-font-size {
         font-family: var(--aew-display) !important;
         font-size: 28px !important;
         font-weight: 700 !important;
@@ -201,62 +287,61 @@
         align-items: center !important;
         gap: 16px !important;
       }
-      .heading-font-size::before { content: none !important; }
-      .heading-font-size::after {
+      html.myaew-home-active .heading-font-size::before { content: none !important; }
+      html.myaew-home-active .heading-font-size::after {
         content: "" !important;
         flex: 1 1 auto;
         height: 1px;
         background: linear-gradient(90deg, var(--aew-line-strong), transparent);
       }
 
-      /* Room for hover-lift without triggering scrollbars */
-      .schedule-carousel .swiper,
-      .video-list-container .swiper {
+      html.myaew-home-active .myaew-synth-header { margin-bottom: 12px; }
+
+      /* Room for hover-lift */
+      html.myaew-home-active .schedule-carousel .swiper,
+      html.myaew-home-active .video-list-container .swiper {
         padding: 10px 0 14px 0 !important;
         margin: 0 !important;
         overflow: visible !important;
       }
-      .schedule-carousel, .video-list-container {
-        overflow-x: clip !important;
-      }
 
       /* ---------- Cards ---------- */
-      .schedule-tile {
+      html.myaew-home-active .schedule-tile {
         border-radius: var(--aew-radius) !important;
         padding: 0 !important;
         transition: transform 0.22s var(--aew-ease) !important;
         will-change: transform;
       }
-      .schedule-tile:hover {
+      html.myaew-home-active .schedule-tile:hover {
         transform: translateY(-3px) !important;
         z-index: 25;
       }
-      .schedule-tile .top-half,
-      .schedule-tile .inner-tile {
+      html.myaew-home-active .schedule-tile .top-half,
+      html.myaew-home-active .schedule-tile .inner-tile {
         border-radius: var(--aew-radius) !important;
         overflow: hidden !important;
         background: var(--aew-surface);
         box-shadow: 0 0 0 1px var(--aew-line), 0 8px 20px rgba(0, 0, 0, 0.5);
         transition: box-shadow 0.22s var(--aew-ease);
       }
-      .schedule-tile:hover .top-half,
-      .schedule-tile:hover .inner-tile {
+      html.myaew-home-active .schedule-tile:hover .top-half,
+      html.myaew-home-active .schedule-tile:hover .inner-tile {
         box-shadow: 0 0 0 2px var(--aew-gold), 0 14px 30px rgba(0, 0, 0, 0.7) !important;
       }
-      .schedule-tile img {
+      html.myaew-home-active .schedule-tile img {
         transition: transform 0.5s var(--aew-ease), filter 0.3s ease;
       }
-      .schedule-tile:hover img {
+      html.myaew-home-active .schedule-tile:hover img {
         transform: scale(1.04);
         filter: brightness(1.06);
       }
-
-      .schedule-tile h2 {
+      html.myaew-home-active .schedule-tile .tile-title,
+      html.myaew-home-active .schedule-tile h2 {
         font-family: var(--aew-body) !important;
-        font-size: 14px !important;
+        font-size: 14.5px !important;
         font-weight: 600 !important;
         line-height: 1.35 !important;
-        margin-top: 10px !important;
+        margin-top: 6px !important;
         display: -webkit-box !important;
         -webkit-line-clamp: 2;
         -webkit-box-orient: vertical;
@@ -264,8 +349,10 @@
         color: var(--aew-text) !important;
         transition: color 0.16s ease;
       }
-      .schedule-tile:hover h2 { color: #fff !important; }
-      .schedule-tile p {
+      html.myaew-home-active .schedule-tile:hover .tile-title,
+      html.myaew-home-active .schedule-tile:hover h2 { color: #fff !important; }
+      html.myaew-home-active .schedule-tile span.font-normal,
+      html.myaew-home-active .schedule-tile p {
         font-family: var(--aew-body) !important;
         font-size: 12.5px !important;
         color: var(--aew-muted) !important;
@@ -273,28 +360,25 @@
         font-weight: 400 !important;
       }
 
-      /* Progress bar: thin gold fill */
-      .progress-bar-container {
+      /* Progress bar */
+      html.myaew-home-active .progress-bar-container {
         height: 3px !important;
-        margin: 10px 0 2px !important;
+        margin: 8px 0 2px !important;
         border-radius: 3px;
         overflow: hidden;
       }
-      .progress-bar {
+      html.myaew-home-active .progress-bar {
         background: rgba(255, 255, 255, 0.14) !important;
         height: 100% !important;
       }
-      .progress-bar .progress {
+      html.myaew-home-active .progress-bar .progress {
         background: var(--aew-gold) !important;
         height: 100% !important;
         border-radius: 3px;
       }
 
       /* ---------- Continue Watching ---------- */
-      #myaew-continue-watching {
-        width: 100%;
-        box-sizing: border-box;
-      }
+      #myaew-continue-watching { width: 100%; box-sizing: border-box; }
       .myaew-cw-header {
         display: flex;
         align-items: center;
@@ -303,11 +387,7 @@
         margin-bottom: 2px;
       }
       .myaew-cw-header .heading-font-size { flex: 1 1 auto; }
-      .myaew-cw-nav {
-        display: flex;
-        gap: 8px;
-        flex-shrink: 0;
-      }
+      .myaew-cw-nav { display: flex; gap: 8px; flex-shrink: 0; }
       .myaew-cw-btn {
         width: 34px;
         height: 34px;
@@ -337,108 +417,276 @@
         scrollbar-width: none;
       }
       .myaew-custom-scroller::-webkit-scrollbar { display: none; }
-      .myaew-custom-card {
-        flex: 0 0 290px;
-        width: 290px;
-        max-width: 290px;
+      .myaew-custom-card { flex: 0 0 290px; width: 290px; max-width: 290px; }
+
+      /* ---------- Custom Blank / Loading State ---------- */
+      #myaew-blank-state {
+        order: 3;
+        margin: 48px auto;
+        padding: 28px 24px;
+        max-width: 480px;
+        width: calc(100% - 48px);
+        border-radius: 14px;
+        background: var(--aew-surface);
+        border: 1px solid var(--aew-line-strong);
+        text-align: center;
+        font-family: var(--aew-body);
+        box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
       }
+      #myaew-blank-state h3 {
+        font-family: var(--aew-display);
+        font-size: 26px;
+        font-weight: 700;
+        color: var(--aew-gold);
+        margin: 0 0 8px;
+      }
+      #myaew-blank-state p {
+        font-size: 14px;
+        line-height: 1.5;
+        color: var(--aew-muted);
+        margin: 0 0 16px;
+      }
+      .myaew-blank-btn {
+        background: var(--aew-gold);
+        color: #0a0a0b;
+        border: 0;
+        border-radius: 999px;
+        padding: 8px 18px;
+        font-family: var(--aew-body);
+        font-size: 13px;
+        font-weight: 700;
+        cursor: pointer;
+        transition: opacity 0.16s ease;
+      }
+      .myaew-blank-btn:hover { opacity: 0.9; }
 
       @media (max-width: 768px) {
-        :root { --aew-edge: 14px; }
+        html.myaew-home-active { --aew-edge: 14px; }
         .myaew-tab { padding: 8px 16px; font-size: 16px; }
         .myaew-custom-card { flex: 0 0 230px; width: 230px; max-width: 230px; }
-        .heading-font-size { font-size: 23px !important; }
+        html.myaew-home-active .heading-font-size { font-size: 23px !important; }
       }
 
       @media (prefers-reduced-motion: reduce) {
-        .schedule-tile, .schedule-tile img, .myaew-tab, .myaew-custom-scroller {
+        html.myaew-home-active .schedule-tile,
+        html.myaew-home-active .schedule-tile img,
+        .myaew-tab,
+        .myaew-custom-scroller {
           transition: none !important;
           scroll-behavior: auto !important;
         }
-        .schedule-tile:hover, .schedule-tile:hover img { transform: none !important; }
+        html.myaew-home-active .schedule-tile:hover,
+        html.myaew-home-active .schedule-tile:hover img { transform: none !important; }
       }
     `;
     (document.head || document.documentElement).appendChild(style);
   }
 
-  injectStyles();
-
   // --------------------------------------------------------------- 2. HELPERS
-  const getMain = () => document.querySelector(ROW_SELECTOR);
-  const getRows = () =>
-    Array.from(document.querySelectorAll('[data-myaew-category]')).filter(
-      (el) => el.id !== 'myaew-continue-watching'
+  const getMain = () =>
+    document.querySelector(ROW_SELECTOR) || document.querySelector('main .w-full.flex.flex-col');
+
+  function getTileTitle(tile) {
+    const el = tile.querySelector('.tile-title, h2');
+    return el ? el.textContent.replace(/\s+/g, ' ').trim() : '';
+  }
+
+  function findSectionHeading(wrapper) {
+    const headings = wrapper.querySelectorAll('h2:not(.myaew-synth-h2)');
+    for (let i = 0; i < headings.length; i++) {
+      if (!headings[i].closest('.schedule-tile')) return headings[i];
+    }
+    return null;
+  }
+
+  function setHeadingText(headingEl, text) {
+    const textNode = Array.from(headingEl.childNodes).find(
+      (n) => n.nodeType === Node.TEXT_NODE && n.nodeValue.trim().length > 0
     );
+    if (textNode) {
+      if (textNode.nodeValue !== text) textNode.nodeValue = text;
+    } else if (headingEl.textContent !== text) {
+      headingEl.textContent = text;
+    }
+  }
+
+  function ensureSynthHeader(wrapper, title) {
+    const slider = wrapper.querySelector('.content-slider');
+    if (!slider || slider.querySelector('h2')) return;
+    const header = document.createElement('div');
+    header.className = 'myaew-synth-header w-full flex flex-row items-center justify-between';
+    header.innerHTML = `<h2 class="myaew-synth-h2 heading-font-size text-left w-full">${title}</h2>`;
+    slider.insertBefore(header, slider.firstChild);
+  }
+
+  function isHeroWrapper(wrapper, nonMyAewIndex) {
+    if (wrapper.querySelector('#' + CSS.escape(HERO_ID))) return true;
+    if (nonMyAewIndex === 0) {
+      const hasTiles = Boolean(wrapper.querySelector('.schedule-tile'));
+      const hasHeading = Boolean(findSectionHeading(wrapper));
+      const hasBannerImg = Boolean(wrapper.querySelector('.content-slider img'));
+      if (!hasTiles && !hasHeading && hasBannerImg) return true;
+    }
+    return false;
+  }
+
+  function isFastChannelWrapper(wrapper, rawTitle) {
+    if (FAST_RE.test(rawTitle)) return true;
+    return Boolean(wrapper.querySelector('.epg-header, .epg-content'));
+  }
+
+  const discoveredSections = new Map();
+  let lastDispatchedCount = 0;
+
+  function recordDiscovered(id, label, category) {
+    if (!id || !label) return;
+    const prev = discoveredSections.get(id);
+    if (!prev || prev.label !== label || prev.category !== category) {
+      discoveredSections.set(id, { id, label, category });
+    }
+  }
+
+  function flushDiscoveredSections() {
+    if (discoveredSections.size === 0 || discoveredSections.size === lastDispatchedCount) return;
+    lastDispatchedCount = discoveredSections.size;
+    window.dispatchEvent(
+      new CustomEvent('myaew:sections-discovered', {
+        detail: Array.from(discoveredSections.values()),
+      })
+    );
+  }
 
   // ------------------------------------------------------ 3. ORGANIZE SECTIONS
   function organizeAndTagSections() {
     const mainColumn = getMain();
     if (!mainColumn) return;
 
-    const children = mainColumn.children;
+    const children = Array.from(mainColumn.children);
+    let untitledRowCount = 0;
+    let nonMyAewIndex = 0;
+
     for (let i = 0; i < children.length; i++) {
       const wrapper = children[i];
       if (wrapper.id && wrapper.id.startsWith('myaew-')) continue;
-      if (wrapper.dataset.myaewTagged === '1') continue;
 
-      const blockEl = wrapper.firstElementChild;
-      if ((blockEl && blockEl.id === HERO_ID) || wrapper.querySelector('#' + CSS.escape(HERO_ID))) {
-        if (CONFIG.removeHero) wrapper.classList.add('myaew-hidden');
-        wrapper.style.order = '1';
-        wrapper.dataset.myaewTagged = '1';
+      const idx = nonMyAewIndex++;
+      const hasTiles = Boolean(wrapper.querySelector('.schedule-tile'));
+      const hasMedia = Boolean(wrapper.querySelector('img, video, .epg-content'));
+      const headingEl = findSectionHeading(wrapper);
+      const synthHeader = wrapper.querySelector('.myaew-synth-header');
+
+      // Pending lazy-load skeleton or empty Vue placeholder: NEVER hide with display:none!
+      if (!hasTiles && !hasMedia && !headingEl) {
+        wrapper.dataset.myaewRole = 'pending';
+        delete wrapper.dataset.myaewCategory;
+        delete wrapper.dataset.myaewSectionKey;
+        wrapper.classList.remove('myaew-hidden');
+        wrapper.style.order = '999';
         continue;
       }
 
-      const headingEl = wrapper.querySelector('h2');
-      if (!headingEl) {
-        const hasContent = wrapper.querySelector('.schedule-tile, .swiper-slide');
-        if (CONFIG.hidePromoBanners && !hasContent) wrapper.classList.add('myaew-hidden');
-        wrapper.style.order = '200';
+      wrapper.classList.remove('myaew-pending-stealth');
+
+      // 1. Hero banner
+      if (isHeroWrapper(wrapper, idx)) {
+        wrapper.dataset.myaewRole = 'hero';
+        wrapper.dataset.myaewCategory = 'all';
+        wrapper.dataset.myaewSectionKey = 'hero';
+        wrapper.dataset.myaewDefaultOrder = '1';
+        recordDiscovered('hero', 'Hero Banner', 'essentials');
         continue;
       }
 
-      const rawTitle = (headingEl.dataset.myaewRaw || headingEl.textContent).trim();
+      const rawTitle = headingEl
+        ? (headingEl.dataset.myaewRaw || headingEl.textContent).replace(/\s+/g, ' ').trim()
+        : '';
+
+      // 2. FAST Channel EPG
+      if (isFastChannelWrapper(wrapper, rawTitle)) {
+        if (headingEl && rawTitle) headingEl.dataset.myaewRaw = rawTitle;
+        wrapper.dataset.myaewRole = 'fast';
+        wrapper.dataset.myaewCategory = 'live';
+        wrapper.dataset.myaewSectionKey = 'fast-channel';
+        wrapper.dataset.myaewDefaultOrder = '18';
+        recordDiscovered('fast-channel', 'AEW FAST Channel', 'live');
+        continue;
+      }
+
+      // 3. Untitled blocks (promo image banner OR untitled video spotlight carousel)
+      if (!headingEl || synthHeader) {
+        if (hasTiles) {
+          untitledRowCount++;
+          const title = untitledRowCount === 1 ? 'Featured Spotlight' : 'Featured';
+          wrapper.dataset.myaewRole = 'section';
+          wrapper.dataset.myaewCategory = 'aew';
+          wrapper.dataset.myaewSectionKey = 'featured-spotlight';
+          wrapper.dataset.myaewDefaultOrder = String(12 + untitledRowCount);
+          ensureSynthHeader(wrapper, title);
+          recordDiscovered('featured-spotlight', 'Featured Spotlight', 'aew');
+        } else {
+          wrapper.dataset.myaewRole = 'promo';
+          wrapper.dataset.myaewCategory = 'all';
+          wrapper.dataset.myaewSectionKey = 'promo-banners';
+          wrapper.dataset.myaewDefaultOrder = '200';
+          recordDiscovered('promo-banners', 'Promo Banners', 'essentials');
+        }
+        continue;
+      }
+
       if (!rawTitle) continue;
       headingEl.dataset.myaewRaw = rawTitle;
 
-      if (CONFIG.removeFastChannel && FAST_RE.test(rawTitle)) {
-        wrapper.classList.add('myaew-hidden');
-        wrapper.dataset.myaewTagged = '1';
+      // 4. Titled promo banners
+      if (!hasTiles && PROMO_TITLE_RE.test(rawTitle)) {
+        wrapper.dataset.myaewRole = 'promo';
+        wrapper.dataset.myaewCategory = 'all';
+        wrapper.dataset.myaewSectionKey = 'promo-banners';
+        wrapper.dataset.myaewDefaultOrder = '200';
+        recordDiscovered('promo-banners', 'Promo Banners', 'essentials');
         continue;
       }
 
-      if (
-        CONFIG.hidePromoBanners &&
-        (/coming soon/i.test(rawTitle) || /click here!/i.test(rawTitle))
-      ) {
-        wrapper.classList.add('myaew-hidden');
-        wrapper.dataset.myaewTagged = '1';
-        continue;
-      }
+      // 5. Standard content rows
+      const matched = SECTION_RULES.find((c) => c.match.test(rawTitle));
+      const order = matched ? matched.order : 115;
+      const category = matched ? matched.category : 'aew';
+      const cleanTitle = matched ? matched.cleanTitle(rawTitle) : toTitleCase(rawTitle);
+      const sectionKey = matched ? matched.id : 'custom:' + slugify(rawTitle);
 
-      const cfg = SECTION_PRIORITY.find((c) => c.match.test(rawTitle)) || {
-        order: 115,
-        category: 'aew',
-        cleanTitle: rawTitle,
-      };
+      wrapper.dataset.myaewRole = 'section';
+      wrapper.dataset.myaewCategory = category;
+      wrapper.dataset.myaewSectionKey = sectionKey;
+      wrapper.dataset.myaewDefaultOrder = String(order);
 
-      wrapper.style.order = String(cfg.order);
-      wrapper.dataset.myaewCategory = cfg.category;
-      wrapper.dataset.myaewTagged = '1';
-
-      const textNode = Array.from(headingEl.childNodes).find((n) => n.nodeType === Node.TEXT_NODE);
-      if (textNode) textNode.nodeValue = cfg.cleanTitle;
-      else headingEl.textContent = cfg.cleanTitle;
+      setHeadingText(headingEl, cleanTitle);
+      recordDiscovered(sectionKey, cleanTitle, category);
     }
+
+    flushDiscoveredSections();
   }
 
   // -------------------------------------------------------- 4. CONTINUE WATCHING
   const cwSeenTitles = new Set();
 
+  function isContinueWatchingEnabled() {
+    if (settings.homescreenMode === 'custom') {
+      return Array.isArray(settings.customSections) && settings.customSections.includes('continue-watching');
+    }
+    return Boolean(settings.enableContinueWatching);
+  }
+
   function updateContinueWatchingRow() {
-    if (!CONFIG.enableContinueWatching) return;
+    const existingRow = document.getElementById('myaew-continue-watching');
+    if (!isContinueWatchingEnabled()) {
+      if (existingRow) existingRow.remove();
+      cwSeenTitles.clear();
+      return;
+    }
+
     const mainColumn = getMain();
     if (!mainColumn) return;
+
+    if (!existingRow && cwSeenTitles.size > 0) cwSeenTitles.clear();
 
     const newTiles = [];
     const tiles = document.querySelectorAll('.schedule-tile');
@@ -453,7 +701,7 @@
       const pct = parseFloat(bar.style.width);
       if (!(pct > 1 && pct < 95)) continue;
 
-      const title = tile.querySelector('h2')?.textContent.trim();
+      const title = getTileTitle(tile);
       if (!title || cwSeenTitles.has(title)) continue;
 
       cwSeenTitles.add(title);
@@ -469,12 +717,13 @@
       row.className = 'myaew-custom-row';
       row.style.order = '5';
       row.dataset.myaewCategory = 'all';
+      row.dataset.myaewSectionKey = 'continue-watching';
       row.innerHTML = `
         <div class="myaew-cw-header">
           <h2 class="heading-font-size">Continue Watching</h2>
           <div class="myaew-cw-nav">
-            <button class="myaew-cw-btn" id="myaew-cw-prev" aria-label="Scroll Left">&#8249;</button>
-            <button class="myaew-cw-btn" id="myaew-cw-next" aria-label="Scroll Right">&#8250;</button>
+            <button type="button" class="myaew-cw-btn" id="myaew-cw-prev" aria-label="Scroll Left">&#8249;</button>
+            <button type="button" class="myaew-cw-btn" id="myaew-cw-next" aria-label="Scroll Right">&#8250;</button>
           </div>
         </div>
         <div class="myaew-custom-scroller"></div>
@@ -495,23 +744,30 @@
       const card = document.createElement('div');
       card.className = 'myaew-custom-card';
       const clone = tile.cloneNode(true);
+
+      clone.querySelectorAll('.spinner-component').forEach((sp) => {
+        (sp.closest('.absolute') || sp).remove();
+      });
+      clone.querySelectorAll('img').forEach((img) => {
+        img.loading = 'eager';
+        img.classList.remove('opacity-0');
+        img.classList.add('opacity-100');
+        img.style.opacity = '1';
+      });
+
       clone.addEventListener('click', (e) => {
         e.preventDefault();
         const link = tile.querySelector('a') || tile;
         link.click();
       });
+
       card.appendChild(clone);
       scroller.appendChild(card);
     });
   }
 
-  // ------------------------------------------------------------ 5. HUB & SEARCH
-  function buildHubAndSearchBar() {
-    if (!isHomeRoute()) {
-      document.getElementById('myaew-hub-bar')?.remove();
-      return;
-    }
-
+  // ------------------------------------------------------------ 5. HUB BAR & FILTERS
+  function buildHubBar() {
     const mainColumn = getMain();
     if (!mainColumn || document.getElementById('myaew-hub-bar')) return;
 
@@ -534,6 +790,7 @@
 
     categories.forEach((cat, i) => {
       const btn = document.createElement('button');
+      btn.type = 'button';
       btn.className = 'myaew-tab' + (i === 0 ? ' active' : '');
       btn.dataset.cat = cat.id;
       btn.setAttribute('role', 'tab');
@@ -555,16 +812,134 @@
     mainColumn.appendChild(hub);
   }
 
+  function updateBlankState(mode, customList, visibleCount, pendingCount) {
+    const mainColumn = getMain();
+    let box = document.getElementById('myaew-blank-state');
+
+    const showBlank = mode === 'custom' && customList.length === 0;
+    const showLoading = mode === 'custom' && customList.length > 0 && visibleCount === 0 && pendingCount > 0;
+
+    if (!showBlank && !showLoading) {
+      if (box) box.remove();
+      return;
+    }
+
+    if (!mainColumn) return;
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'myaew-blank-state';
+      mainColumn.appendChild(box);
+    }
+
+    if (showBlank) {
+      if (box.dataset.state !== 'blank') {
+        box.dataset.state = 'blank';
+        box.innerHTML = `
+          <h3>Custom Homescreen is Blank</h3>
+          <p>Open the <strong>MyAEW Plus</strong> extension popup to pick the categories and sections you want to build your homescreen with.</p>
+          <button type="button" class="myaew-blank-btn" id="myaew-blank-default-btn">Switch to Default Homescreen</button>
+        `;
+        box.querySelector('#myaew-blank-default-btn').addEventListener('click', () => {
+          window.dispatchEvent(new CustomEvent('myaew:update-settings', { detail: { homescreenMode: 'default' } }));
+        });
+      }
+    } else if (box.dataset.state !== 'loading') {
+      box.dataset.state = 'loading';
+      box.innerHTML = `
+        <h3>Loading Your Custom Sections</h3>
+        <p>Hydrating your selected shelves from MyAEW…</p>
+      `;
+    }
+  }
+
   function applyFilters() {
-    const cat = document.querySelector('.myaew-tab.active')?.dataset.cat || 'all';
+    const mainColumn = getMain();
+    if (!mainColumn) return;
+
+    const isCustom = settings.homescreenMode === 'custom';
+    const customList = Array.isArray(settings.customSections) ? settings.customSections : [];
+    const customIndex = new Map();
+    customList.forEach((id, idx) => customIndex.set(id, idx));
+
+    const hub = document.getElementById('myaew-hub-bar');
+    const showHub = !isCustom || (Boolean(settings.showCustomHubBar) && customList.length > 0);
+    if (hub) hub.classList.toggle('myaew-hidden', !showHub);
+
+    const activeCat = showHub
+      ? document.querySelector('.myaew-tab.active')?.dataset.cat || 'all'
+      : 'all';
+
+    let visibleCount = 0;
+    let pendingCount = 0;
 
     const cw = document.getElementById('myaew-continue-watching');
-    if (cw) cw.classList.toggle('myaew-hidden', cat !== 'all');
+    if (cw) {
+      if (isCustom) {
+        const idx = customIndex.get('continue-watching');
+        const showCw = idx !== undefined && activeCat === 'all';
+        cw.style.order = idx !== undefined ? String(10 + idx) : '5';
+        cw.classList.toggle('myaew-hidden', !showCw);
+        if (showCw) visibleCount++;
+      } else {
+        cw.style.order = '5';
+        const showCw = activeCat === 'all';
+        cw.classList.toggle('myaew-hidden', !showCw);
+        if (showCw) visibleCount++;
+      }
+    }
 
-    getRows().forEach((row) => {
-      const catOk = cat === 'all' || row.dataset.myaewCategory === cat;
+    const useStealthPending = isCustom || activeCat !== 'all';
+    const children = Array.from(mainColumn.children);
+
+    for (let i = 0; i < children.length; i++) {
+      const row = children[i];
+      if (row.id && row.id.startsWith('myaew-')) continue;
+
+      const role = row.dataset.myaewRole;
+      if (role === 'pending') {
+        pendingCount++;
+        row.classList.remove('myaew-hidden');
+        row.classList.toggle('myaew-pending-stealth', useStealthPending);
+        row.style.order = '999';
+        continue;
+      }
+
+      row.classList.remove('myaew-pending-stealth');
+
+      if (isCustom) {
+        const key = row.dataset.myaewSectionKey;
+        const idx = customIndex.get(key);
+        if (idx === undefined) {
+          row.classList.add('myaew-hidden');
+          continue;
+        }
+        row.style.order = String(10 + idx);
+        const catOk = activeCat === 'all' || row.dataset.myaewCategory === activeCat;
+        row.classList.toggle('myaew-hidden', !catOk);
+        if (catOk) visibleCount++;
+        continue;
+      }
+
+      // Default mode
+      row.style.order = row.dataset.myaewDefaultOrder || '115';
+      if (role === 'hero' && settings.hideHero) {
+        row.classList.add('myaew-hidden');
+        continue;
+      }
+      if (role === 'fast' && settings.hideFastChannel) {
+        row.classList.add('myaew-hidden');
+        continue;
+      }
+      if (role === 'promo' && settings.hidePromoBanners) {
+        row.classList.add('myaew-hidden');
+        continue;
+      }
+      const catOk = activeCat === 'all' || row.dataset.myaewCategory === activeCat;
       row.classList.toggle('myaew-hidden', !catOk);
-    });
+      if (catOk) visibleCount++;
+    }
+
+    updateBlankState(settings.homescreenMode, customList, visibleCount, pendingCount);
   }
 
   function dismissUpgradeModal() {
@@ -573,20 +948,50 @@
     });
   }
 
-  // ---------------------------------------------------------------- 6. FAST ENGINE
+  function teardownHomescreen() {
+    document.documentElement.classList.remove('myaew-home-active');
+    document.getElementById('myaew-hub-bar')?.remove();
+    document.getElementById('myaew-continue-watching')?.remove();
+    document.getElementById('myaew-blank-state')?.remove();
+    document.querySelectorAll('.myaew-synth-header').forEach((el) => el.remove());
+    cwSeenTitles.clear();
+
+    const mainColumn = getMain();
+    if (mainColumn) {
+      Array.from(mainColumn.children).forEach((wrapper) => {
+        wrapper.classList.remove('myaew-hidden', 'myaew-pending-stealth');
+        wrapper.style.order = '';
+        delete wrapper.dataset.myaewCategory;
+        delete wrapper.dataset.myaewRole;
+        delete wrapper.dataset.myaewSectionKey;
+        delete wrapper.dataset.myaewDefaultOrder;
+        const h2 = wrapper.querySelector('h2[data-myaew-raw]');
+        if (h2 && h2.dataset.myaewRaw) {
+          setHeadingText(h2, h2.dataset.myaewRaw);
+          delete h2.dataset.myaewRaw;
+        }
+      });
+    }
+  }
+
+  // ---------------------------------------------------------------- 6. ENGINE
   let rafScheduled = false;
 
   function runUpdate() {
     rafScheduled = false;
-    if (!isHomeRoute()) {
-      document.getElementById('myaew-hub-bar')?.remove();
+    settings = readSettings();
+
+    if (!settings.homescreenUI || !isHomeRoute()) {
+      teardownHomescreen();
       return;
     }
 
     injectStyles();
+    document.documentElement.classList.add('myaew-home-active');
+
     if (!getMain()) return;
 
-    buildHubAndSearchBar();
+    buildHubBar();
     organizeAndTagSections();
     updateContinueWatchingRow();
     dismissUpgradeModal();
@@ -611,10 +1016,15 @@
     scheduleUpdate();
   };
   window.addEventListener('popstate', scheduleUpdate);
+  window.addEventListener('myaew:settings-updated', scheduleUpdate);
+
+  settings = readSettings();
+  window.dispatchEvent(new Event('myaew:request-settings'));
 
   function boot() {
-    if (!isHomeRoute()) {
-      document.getElementById('myaew-hub-bar')?.remove();
+    settings = readSettings();
+    if (!settings.homescreenUI || !isHomeRoute()) {
+      teardownHomescreen();
       return;
     }
     if (getMain()) {
@@ -628,8 +1038,14 @@
 
   const startObserver = () => {
     const observer = new MutationObserver((mutations) => {
+      if (!settings.homescreenUI || !isHomeRoute()) return;
       for (let i = 0; i < mutations.length; i++) {
-        if (mutations[i].addedNodes.length > 0) {
+        const m = mutations[i];
+        if (m.addedNodes.length > 0) {
+          const t = m.target;
+          if (t && t.closest && t.closest('#myaew-hub-bar, #myaew-continue-watching, #myaew-blank-state')) {
+            continue;
+          }
           scheduleUpdate();
           break;
         }

@@ -1,21 +1,44 @@
 (() => {
   // ==========================================================================
   // MyAEW Cinema Experience: Integrated Top Overlay & Inactivity Manager
-  // Activates ONLY on video playback routes (myaew.com/video/*)
+  // Controlled live via popup settings (mediaUI + mediaScope)
   // ==========================================================================
 
+  const DEFAULT_SETTINGS = {
+    mediaUI: true,
+    mediaScope: "video",
+  };
+
+  let settings = { ...DEFAULT_SETTINGS };
   let inactivityTimer = null;
   let topOverlay = null;
   let isMenuOpen = false;
   let cachedShowTitle = "";
   let lastVideoPath = "";
+  const adoptedOrigins = new Map();
 
   const INACTIVITY_DELAY = 3500;
   const isTouchDevice = () =>
     window.matchMedia && window.matchMedia("(hover: none) and (pointer: coarse)").matches;
 
+  function readSettings() {
+    try {
+      const raw = document.documentElement?.dataset?.myaewSettings;
+      if (raw) {
+        return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+      }
+    } catch (e) {}
+    return { ...DEFAULT_SETTINGS };
+  }
+
   function isVideoRoute() {
     return window.location.pathname.includes("/video");
+  }
+
+  function isMediaUIAllowed() {
+    if (!settings.mediaUI) return false;
+    if (settings.mediaScope === "any") return true;
+    return isVideoRoute();
   }
 
   function isFullscreen() {
@@ -33,6 +56,14 @@
   }
 
   function updateFullscreenState() {
+    if (!isMediaUIAllowed()) {
+      document.documentElement.classList.remove("myaew-fullscreen");
+      document.querySelectorAll(".nav-pip-selector").forEach((el) => {
+        el.style.display = "";
+      });
+      return;
+    }
+
     const fs = isFullscreen();
     if (fs) {
       document.documentElement.classList.add("myaew-fullscreen");
@@ -191,6 +222,28 @@
     return "AEW";
   }
 
+  function recordOrigin(el, addedClass) {
+    if (!el || adoptedOrigins.has(el) || !el.parentNode) return;
+    const placeholder = document.createComment("myaew-origin");
+    el.parentNode.insertBefore(placeholder, el);
+    adoptedOrigins.set(el, { parent: el.parentNode, placeholder, addedClass });
+  }
+
+  function restoreAdoptedElements() {
+    for (const [el, info] of adoptedOrigins.entries()) {
+      if (info.addedClass) {
+        el.classList.remove(info.addedClass);
+      }
+      if (info.placeholder && info.placeholder.parentNode) {
+        info.placeholder.parentNode.insertBefore(el, info.placeholder);
+        info.placeholder.remove();
+      } else if (info.parent && info.parent.isConnected) {
+        info.parent.appendChild(el);
+      }
+    }
+    adoptedOrigins.clear();
+  }
+
   function createTopOverlay(videoPlayer) {
     const allOverlays = document.querySelectorAll(".myaew-top-overlay");
     let overlay = null;
@@ -269,6 +322,7 @@
 
     const backButton = originalTopBar.querySelector(".top-bar-contents button");
     if (backButton && backButton.parentElement !== leftSection) {
+      recordOrigin(backButton, "myaew-back-btn");
       backButton.classList.add("myaew-back-btn");
       const existingBackBtn = leftSection.querySelector(".myaew-back-btn");
       if (existingBackBtn && existingBackBtn !== backButton) {
@@ -284,6 +338,7 @@
 
     const originalLogo = originalTopBar.querySelector(".top-bar-contents .logo");
     if (originalLogo && originalLogo.parentElement !== leftSection) {
+      recordOrigin(originalLogo, "myaew-logo");
       originalLogo.classList.add("myaew-logo");
       const existingLogo = leftSection.querySelector(".myaew-logo");
       if (existingLogo && existingLogo !== originalLogo) {
@@ -308,6 +363,7 @@
 
     const streamSelector = originalTopBar.querySelector(".nav-pip-selector");
     if (streamSelector && streamSelector.parentElement !== rightSection) {
+      recordOrigin(streamSelector, null);
       const existingStream = rightSection.querySelector(".nav-pip-selector");
       if (existingStream && existingStream !== streamSelector) {
         existingStream.replaceWith(streamSelector);
@@ -323,6 +379,7 @@
     const helpBtn = originalTopBar.querySelector(".self-end button") || originalTopBar.querySelector("button img[alt*='Help']");
     const helpContainer = helpBtn ? (helpBtn.closest("button") || helpBtn) : null;
     if (helpContainer && helpContainer.parentElement !== rightSection) {
+      recordOrigin(helpContainer, "myaew-help-btn");
       helpContainer.classList.add("myaew-help-btn");
       const existingHelp = rightSection.querySelector(".myaew-help-btn");
       if (existingHelp && existingHelp !== helpContainer) {
@@ -342,12 +399,13 @@
   }
 
   function showControls(container) {
+    if (!isMediaUIAllowed()) return;
     container.classList.remove("myaew-controls-hidden");
     container.classList.add("myaew-controls-visible");
   }
 
   function hideControls(container) {
-    if (isInPictureInPicture()) return;
+    if (!isMediaUIAllowed() || isInPictureInPicture()) return;
 
     const video = container.querySelector("video");
     const hasOpenPopup = document.querySelector(".myaew-speed-popup");
@@ -365,6 +423,7 @@
   }
 
   function resetInactivity(container) {
+    if (!isMediaUIAllowed()) return;
     showControls(container);
     clearTimeout(inactivityTimer);
     inactivityTimer = setTimeout(() => {
@@ -377,11 +436,13 @@
     container._inactivityAttached = true;
 
     container.addEventListener("mousemove", (e) => {
+      if (!isMediaUIAllowed()) return;
       if (e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) return;
       resetInactivity(container);
     });
 
     container.addEventListener("pointerdown", (e) => {
+      if (!isMediaUIAllowed()) return;
       if (e.pointerType === "touch") {
         const clickedUI =
           e.target.closest(".myaew-top-overlay") ||
@@ -403,15 +464,20 @@
 
     const video = container.querySelector("video");
     if (video) {
-      video.addEventListener("play", () => resetInactivity(container));
-      video.addEventListener("pause", () => showControls(container));
+      video.addEventListener("play", () => {
+        if (isMediaUIAllowed()) resetInactivity(container);
+      });
+      video.addEventListener("pause", () => {
+        if (isMediaUIAllowed()) showControls(container);
+      });
       video.addEventListener("enterpictureinpicture", () => {
+        if (!isMediaUIAllowed()) return;
         document.documentElement.classList.add("myaew-pip-active");
         showControls(container);
       });
       video.addEventListener("leavepictureinpicture", () => {
         document.documentElement.classList.remove("myaew-pip-active");
-        resetInactivity(container);
+        if (isMediaUIAllowed()) resetInactivity(container);
       });
     }
 
@@ -419,6 +485,7 @@
     const bottomControlsEl = container.querySelector(".player-controls");
 
     const keepVisible = (e) => {
+      if (!isMediaUIAllowed()) return;
       if (isTouchDevice() || (e && e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents)) return;
       isMenuOpen = true;
       showControls(container);
@@ -427,7 +494,7 @@
 
     const allowHide = () => {
       isMenuOpen = false;
-      resetInactivity(container);
+      if (isMediaUIAllowed()) resetInactivity(container);
     };
 
     if (topOverlayEl) {
@@ -446,6 +513,7 @@
     if (fsBtn && !fsBtn._enhancedFS) {
       fsBtn._enhancedFS = true;
       fsBtn.addEventListener("click", () => {
+        if (!isMediaUIAllowed()) return;
         if (!document.fullscreenElement && !document.webkitFullscreenElement) {
           const root = document.documentElement;
           if (root.requestFullscreen) {
@@ -469,6 +537,7 @@
     document.documentElement.classList.remove("myaew-fullscreen");
     document.documentElement.classList.remove("myaew-pip-active");
     clearTimeout(inactivityTimer);
+    isMenuOpen = false;
 
     const videoPlayer = document.getElementById("videoPlayer") || document.querySelector(".bitmovinplayer-container");
     if (videoPlayer) {
@@ -476,20 +545,27 @@
       videoPlayer.classList.remove("myaew-controls-visible");
     }
 
+    restoreAdoptedElements();
+
     const overlay = document.querySelector(".myaew-top-overlay");
     if (overlay) {
       overlay.remove();
       topOverlay = null;
     }
 
-    const originalTopBars = document.querySelectorAll("#primaryViewer > .relative.flex.flex-row.items-center");
-    originalTopBars.forEach((bar) => {
+    document.querySelectorAll("#primaryViewer > .relative.flex.flex-row.items-center").forEach((bar) => {
       bar.style.display = "";
+    });
+
+    document.querySelectorAll(".nav-pip-selector").forEach((el) => {
+      el.style.display = "";
     });
   }
 
   function handleRouteAndPlayer() {
-    if (!isVideoRoute()) {
+    settings = readSettings();
+
+    if (!isMediaUIAllowed()) {
       cleanupCinemaMode();
       return;
     }
@@ -525,6 +601,10 @@
   };
 
   window.addEventListener("popstate", notifyNavigation);
+  window.addEventListener("myaew:settings-updated", () => {
+    settings = readSettings();
+    handleRouteAndPlayer();
+  });
 
   const onFullscreenChange = () => {
     updateFullscreenState();
@@ -550,6 +630,8 @@
     subtree: true
   });
 
+  settings = readSettings();
+  window.dispatchEvent(new Event("myaew:request-settings"));
   setInterval(handleRouteAndPlayer, 1500);
   handleRouteAndPlayer();
 })();
