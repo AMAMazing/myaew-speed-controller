@@ -25,6 +25,8 @@
     homescreenMode: 'default',
     customSections: DEFAULT_CUSTOM_SECTIONS.slice(),
     showCustomHubBar: false,
+    spoilerPreventionEnabled: false,
+    spoilerCutoffDate: '',
   };
 
   const BUILTIN_SECTIONS = [
@@ -74,7 +76,7 @@
   let activeCatalogCategory = 'all';
   let statusTimer = null;
 
-  const toggleIds = ['homescreenUI', 'mediaUI', 'speedController'];
+  const toggleIds = ['homescreenUI', 'mediaUI', 'speedController', 'spoilerPreventionEnabled'];
   const optionIds = [
     'hideHero',
     'hideFastChannel',
@@ -89,6 +91,12 @@
   const homescreenModeBadge = document.getElementById('badge-homescreenMode');
   const mediaScopeBadge = document.getElementById('badge-mediaScope');
   const speedScopeBadge = document.getElementById('badge-speedScope');
+  const spoilerDateBadge = document.getElementById('badge-spoilerDate');
+  const spoilerDateInput = document.getElementById('input-spoilerCutoffDate');
+  const spoilerPrevBtn = document.getElementById('btn-spoiler-prev');
+  const spoilerNextBtn = document.getElementById('btn-spoiler-next');
+  const spoilerTodayBtn = document.getElementById('btn-spoiler-today');
+  const spoilerStatusHint = document.getElementById('spoiler-status-hint');
   const defaultPanel = document.getElementById('homescreen-default-panel');
   const customPanel = document.getElementById('homescreen-custom-panel');
   const selectedCountEl = document.getElementById('custom-selected-count');
@@ -98,6 +106,39 @@
 
   if (versionBadge && chrome.runtime && chrome.runtime.getManifest) {
     versionBadge.textContent = 'v' + chrome.runtime.getManifest().version;
+  }
+
+  function getLocalTodayStr() {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  function isValidDateStr(val) {
+    return typeof val === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(val);
+  }
+
+  function stepDateStr(dateStr, deltaDays) {
+    const base = isValidDateStr(dateStr) ? dateStr : getLocalTodayStr();
+    const [y, m, d] = base.split('-').map(Number);
+    const dt = new Date(y, m - 1, d + deltaDays);
+    const ny = dt.getFullYear();
+    const nm = String(dt.getMonth() + 1).padStart(2, '0');
+    const nd = String(dt.getDate()).padStart(2, '0');
+    return `${ny}-${nm}-${nd}`;
+  }
+
+  function formatShortDate(dateStr) {
+    if (!isValidDateStr(dateStr)) return '';
+    const [y, m, d] = dateStr.split('-').map(Number);
+    const dt = new Date(y, m - 1, d);
+    return dt.toLocaleDateString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    });
   }
 
   function getCatalog() {
@@ -237,6 +278,43 @@
     saveState();
   }
 
+  function renderSpoilerControls() {
+    const todayStr = getLocalTodayStr();
+    const enabled = Boolean(state.spoilerPreventionEnabled);
+    const cutoff = isValidDateStr(state.spoilerCutoffDate) ? state.spoilerCutoffDate : todayStr;
+    const isPast = cutoff < todayStr;
+
+    if (spoilerDateBadge) {
+      if (!enabled) {
+        spoilerDateBadge.textContent = 'Off';
+      } else if (cutoff === todayStr) {
+        spoilerDateBadge.textContent = 'Today';
+      } else {
+        spoilerDateBadge.textContent = formatShortDate(cutoff);
+      }
+    }
+
+    if (spoilerDateInput && spoilerDateInput.value !== cutoff) {
+      spoilerDateInput.value = cutoff;
+    }
+
+    if (spoilerStatusHint) {
+      if (isPast) {
+        spoilerStatusHint.textContent = `Hiding spoilers after ${formatShortDate(cutoff)}`;
+      } else if (cutoff === todayStr) {
+        spoilerStatusHint.textContent = 'Showing content up to today';
+      } else {
+        spoilerStatusHint.textContent = `Showing content up to ${formatShortDate(cutoff)}`;
+      }
+      spoilerStatusHint.classList.toggle('is-past', isPast);
+    }
+
+    if (spoilerTodayBtn) {
+      spoilerTodayBtn.disabled = cutoff === todayStr;
+      spoilerTodayBtn.style.opacity = cutoff === todayStr ? '0.45' : '';
+    }
+  }
+
   function render() {
     toggleIds.forEach((key) => {
       const input = document.getElementById('toggle-' + key);
@@ -270,6 +348,8 @@
       speedScopeBadge.textContent = state.speedScope === 'video' ? 'Video Only' : 'All MyAEW';
     }
 
+    renderSpoilerControls();
+
     if (isCustom) renderBuilder();
   }
 
@@ -285,6 +365,9 @@
     if (!input) return;
     input.addEventListener('change', () => {
       state[key] = input.checked;
+      if (key === 'spoilerPreventionEnabled' && state[key] && !isValidDateStr(state.spoilerCutoffDate)) {
+        state.spoilerCutoffDate = getLocalTodayStr();
+      }
       saveState();
     });
   });
@@ -305,6 +388,27 @@
       state[key] = val;
       saveState();
     });
+  });
+
+  spoilerPrevBtn?.addEventListener('click', () => {
+    state.spoilerCutoffDate = stepDateStr(state.spoilerCutoffDate, -1);
+    saveState(`Up to ${formatShortDate(state.spoilerCutoffDate)}`);
+  });
+
+  spoilerNextBtn?.addEventListener('click', () => {
+    state.spoilerCutoffDate = stepDateStr(state.spoilerCutoffDate, 1);
+    saveState(`Up to ${formatShortDate(state.spoilerCutoffDate)}`);
+  });
+
+  spoilerDateInput?.addEventListener('change', () => {
+    if (!isValidDateStr(spoilerDateInput.value)) return;
+    state.spoilerCutoffDate = spoilerDateInput.value;
+    saveState(`Up to ${formatShortDate(state.spoilerCutoffDate)}`);
+  });
+
+  spoilerTodayBtn?.addEventListener('click', () => {
+    state.spoilerCutoffDate = getLocalTodayStr();
+    saveState('Reset to today');
   });
 
   document.getElementById('btn-start-blank')?.addEventListener('click', () => {
@@ -333,6 +437,13 @@
       merged.customSections = DEFAULT_CUSTOM_SECTIONS.slice();
     }
     if (merged.homescreenMode !== 'custom') merged.homescreenMode = 'default';
+    merged.spoilerPreventionEnabled = Boolean(merged.spoilerPreventionEnabled);
+    merged.spoilerCutoffDate = isValidDateStr(merged.spoilerCutoffDate)
+      ? merged.spoilerCutoffDate
+      : '';
+    if (merged.spoilerPreventionEnabled && !merged.spoilerCutoffDate) {
+      merged.spoilerCutoffDate = getLocalTodayStr();
+    }
     state = merged;
     discoveredSections = Array.isArray(rawDiscovered) ? rawDiscovered : [];
     render();

@@ -147,6 +147,38 @@
           </div>
         </div>
       </section>
+
+      <!-- Spoiler Prevention -->
+      <section class="feature-card is-disabled" data-feature="spoilerPreventionEnabled">
+        <div class="card-top">
+          <div class="card-info">
+            <div class="card-title-row">
+              <h2>Spoiler Prevention</h2>
+              <span class="route-tag" id="badge-spoilerDate">Off</span>
+            </div>
+            <p>Hide shows, banners & matches after your catch-up date.</p>
+          </div>
+          <label class="switch" aria-label="Toggle Spoiler Prevention">
+            <input type="checkbox" id="toggle-spoilerPreventionEnabled" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="spoiler-body" id="sub-spoilerPreventionEnabled">
+          <div class="scope-row">
+            <span class="scope-label">Up to date</span>
+            <div class="spoiler-date-pill" role="group" aria-label="Spoiler cutoff date controls">
+              <button type="button" class="spoiler-step-btn" id="btn-spoiler-prev" title="Go back 1 day" aria-label="Previous day">&minus;</button>
+              <input type="date" class="spoiler-date-input" id="input-spoilerCutoffDate" aria-label="Select cutoff date" />
+              <button type="button" class="spoiler-step-btn" id="btn-spoiler-next" title="Go forward 1 day" aria-label="Next day">+</button>
+            </div>
+          </div>
+          <div class="spoiler-meta-row">
+            <span class="spoiler-hint" id="spoiler-status-hint">Showing content up to today</span>
+            <button type="button" class="mini-btn" id="btn-spoiler-today">Today</button>
+          </div>
+        </div>
+      </section>
     </main>
 
     <footer class="popup-footer">

@@ -1,0 +1,206 @@
+/* ==========================================================================
+   MyAEW Spoiler Prevention — Anti-FOUC, Safe Hiding & Floating Date Pill
+   Injected at document_start so spoilers never flash before JS evaluates.
+   ========================================================================== */
+
+/* 1. Anti-FOUC: keep un-evaluated tiles invisible in layout so lazy loaders fire */
+html.myaew-spoiler-active .schedule-tile:not([data-myaew-spoiler-checked="true"]) {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+/* Immediately hide tiles flagged as spoilers (including cloned Continue Watching cards) */
+html.myaew-spoiler-active .schedule-tile[data-myaew-spoiler="true"],
+html.myaew-spoiler-active .myaew-custom-card:has(.schedule-tile[data-myaew-spoiler="true"]) {
+  display: none !important;
+}
+
+/* 2. Immediately hide high-risk global banners when cutoff is in the past */
+html.myaew-spoiler-active.myaew-spoiler-past [data-myaew-role="hero"],
+html.myaew-spoiler-active.myaew-spoiler-past [data-myaew-role="promo"],
+html.myaew-spoiler-active.myaew-spoiler-past [data-myaew-role="fast"],
+html.myaew-spoiler-active.myaew-spoiler-past #fc7b02e2-2c71-44c3-81bd-11cd3e6348ab_block {
+  display: none !important;
+}
+
+/* 3. Hide evaluated spoiler items & emptied sections (separate from .myaew-hidden) */
+html.myaew-spoiler-active .myaew-spoiler-hidden,
+html.myaew-spoiler-active .myaew-spoiler-empty {
+  display: none !important;
+}
+
+/* Prevent Swiper from reserving width/margin for hidden slides */
+html.myaew-spoiler-active .swiper-slide.myaew-spoiler-hidden {
+  display: none !important;
+  width: 0 !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+/* 4. Offset Homescreen pill nav cleanly below the top Spoiler Pill when both are shown */
+html.myaew-spoiler-active #myaew-hub-bar {
+  top: calc(var(--u-total-nav-height, 55px) + 64px) !important;
+  margin-top: 62px !important;
+}
+
+/* 5. Top Floating Spoiler Date Pill */
+#myaew-spoiler-pill {
+  position: fixed;
+  top: calc(var(--u-total-nav-height, 55px) + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 900;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 7px;
+  border-radius: 999px;
+  background: rgba(20, 20, 24, 0.88);
+  border: 1px solid rgba(242, 194, 48, 0.34);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  font-family: 'Barlow', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  color: #f4f4f5;
+  user-select: none;
+  max-width: calc(100vw - 24px);
+}
+
+html:not(.myaew-spoiler-active) #myaew-spoiler-pill,
+html.myaew-cinema-active #myaew-spoiler-pill,
+html.myaew-fullscreen #myaew-spoiler-pill,
+:fullscreen #myaew-spoiler-pill,
+:-webkit-full-screen #myaew-spoiler-pill {
+  display: none !important;
+}
+
+.myaew-spoiler-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 6px 0 7px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #f2c230;
+  white-space: nowrap;
+}
+
+.myaew-spoiler-badge svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.myaew-spoiler-step {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f4f4f5;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  flex-shrink: 0;
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease, transform 0.1s ease;
+}
+
+.myaew-spoiler-step:hover {
+  background: #f2c230;
+  border-color: #f2c230;
+  color: #0a0a0b;
+}
+
+.myaew-spoiler-step:active {
+  transform: scale(0.93);
+}
+
+.myaew-spoiler-date-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.myaew-spoiler-date-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.05);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.myaew-spoiler-date-btn:hover {
+  background: rgba(242, 194, 48, 0.16);
+  border-color: rgba(242, 194, 48, 0.45);
+}
+
+.myaew-spoiler-date-btn svg {
+  width: 13px;
+  height: 13px;
+  opacity: 0.8;
+  flex-shrink: 0;
+}
+
+.myaew-spoiler-native-date {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  pointer-events: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  color-scheme: dark;
+}
+
+.myaew-spoiler-count {
+  font-size: 11px;
+  font-weight: 600;
+  color: #9395a0;
+  padding: 0 7px 0 3px;
+  white-space: nowrap;
+}
+
+.myaew-spoiler-count.has-hidden {
+  color: #f2c230;
+}
+
+@media (max-width: 640px) {
+  #myaew-spoiler-pill {
+    gap: 4px;
+    padding: 4px 6px;
+  }
+  .myaew-spoiler-badge-text,
+  .myaew-spoiler-count {
+    display: none;
+  }
+  .myaew-spoiler-badge {
+    padding: 0 2px 0 5px;
+  }
+  .myaew-spoiler-date-btn {
+    padding: 0 10px;
+    font-size: 12.5px;
+  }
+}

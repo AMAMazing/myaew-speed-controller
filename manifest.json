@@ -37,6 +37,9 @@
         "*://myaew.net/*",
         "*://myaew.edu.au/*"
       ],
+      "css": [
+        "spoiler.css"
+      ],
       "js": [
         "settings-bridge.js"
       ],
@@ -60,6 +63,24 @@
       ],
       "run_at": "document_end",
       "all_frames": true
+    },
+    {
+      "matches": [
+        "*://*.myaew.com/*",
+        "*://*.myaew.org/*",
+        "*://*.myaew.net/*",
+        "*://*.myaew.edu.au/*",
+        "*://myaew.com/*",
+        "*://myaew.org/*",
+        "*://myaew.net/*",
+        "*://myaew.edu.au/*"
+      ],
+      "js": [
+        "spoiler.js"
+      ],
+      "world": "MAIN",
+      "run_at": "document_end",
+      "all_frames": false
     },
     {
       "matches": [
