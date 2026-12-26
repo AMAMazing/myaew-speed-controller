@@ -30,6 +30,8 @@
     showCustomHubBar: false,
     spoilerPreventionEnabled: false,
     spoilerCutoffDate: '',
+    videoZoomEnabled: true,
+    videoZoomFilled: false,
   };
 
   let currentSettings = { ...DEFAULT_SETTINGS };
@@ -101,6 +103,11 @@
     if (merged.spoilerPreventionEnabled && !merged.spoilerCutoffDate) {
       merged.spoilerCutoffDate = getLocalTodayStr();
     }
+    merged.videoZoomEnabled =
+      raw && typeof raw.videoZoomEnabled === 'boolean'
+        ? raw.videoZoomEnabled
+        : DEFAULT_SETTINGS.videoZoomEnabled;
+    merged.videoZoomFilled = Boolean(merged.videoZoomFilled);
     return merged;
   }
 

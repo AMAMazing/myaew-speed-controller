@@ -96,6 +96,7 @@
       "js": [
         "homescreen.js",
         "player.js",
+        "video-zoom.js",
         "speed-controller.js"
       ],
       "world": "MAIN",

@@ -123,6 +123,33 @@
         </div>
       </section>
 
+      <!-- Zoom to Fill -->
+      <section class="feature-card" data-feature="videoZoomEnabled">
+        <div class="card-top">
+          <div class="card-info">
+            <div class="card-title-row">
+              <h2>Zoom to Fill</h2>
+              <span class="route-tag" id="badge-videoZoom">Original</span>
+            </div>
+            <p>Pinch to remove black bars on non-16:9 screens, or toggle manually.</p>
+          </div>
+          <label class="switch" aria-label="Toggle Zoom to Fill">
+            <input type="checkbox" id="toggle-videoZoomEnabled" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="zoom-body" id="sub-videoZoomEnabled">
+          <div class="scope-row">
+            <span class="scope-label">Screen Fill</span>
+            <button type="button" class="zoom-toggle-btn" id="btn-videoZoom-toggle">Zoom to Fill</button>
+          </div>
+          <div class="zoom-meta-row">
+            <span class="zoom-hint" id="zoom-status-hint">Pinch out on video to fill, pinch in to zoom out</span>
+          </div>
+        </div>
+      </section>
+
       <!-- Speed Controller -->
       <section class="feature-card" data-feature="speedController">
         <div class="card-top">

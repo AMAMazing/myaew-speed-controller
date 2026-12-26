@@ -355,3 +355,78 @@ html.myaew-pip-active .myaew-controls-hidden {
     padding-bottom: env(safe-area-inset-bottom, 4px) !important;
   }
 }
+
+/* ==========================================================================
+   7. ZOOM-TO-FILL & PINCH-TO-ZOOM (Non-16:9 Screen Black Bar Removal)
+   ========================================================================== */
+html.myaew-zoom-enabled #videoPlayer,
+html.myaew-zoom-enabled .bitmovinplayer-container,
+html.myaew-zoom-enabled .bm-wrapper {
+  overflow: hidden !important;
+  touch-action: pan-x pan-y !important;
+}
+
+html.myaew-zoom-enabled #videoPlayer video,
+html.myaew-zoom-enabled .bitmovinplayer-container video,
+html.myaew-zoom-enabled .bm-wrapper video {
+  touch-action: pan-x pan-y !important;
+  transform-origin: center center !important;
+}
+
+html.myaew-zoom-filled #videoPlayer video,
+html.myaew-zoom-filled .bitmovinplayer-container video,
+html.myaew-zoom-filled .bm-wrapper video,
+html.myaew-zoom-filled video[data-myaew-zoom="fill"] {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover !important;
+}
+
+video.myaew-video-zoom-animating {
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+
+.myaew-zoom-toast {
+  position: absolute !important;
+  top: 28px !important;
+  left: 50% !important;
+  transform: translate(-50%, -8px) scale(0.96) !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  padding: 7px 14px !important;
+  border-radius: 999px !important;
+  background: rgba(12, 12, 16, 0.86) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  backdrop-filter: blur(10px) !important;
+  -webkit-backdrop-filter: blur(10px) !important;
+  color: #f4f4f5 !important;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.2px !important;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45) !important;
+  pointer-events: none !important;
+  user-select: none !important;
+  opacity: 0 !important;
+  z-index: 2147483646 !important;
+  transition: opacity 0.18s ease, transform 0.18s ease !important;
+}
+
+.myaew-zoom-toast.is-visible {
+  opacity: 1 !important;
+  transform: translate(-50%, 0) scale(1) !important;
+}
+
+.myaew-zoom-toast-dot {
+  width: 7px !important;
+  height: 7px !important;
+  border-radius: 50% !important;
+  background: #9395a0 !important;
+  flex-shrink: 0 !important;
+}
+
+.myaew-zoom-toast.is-filled .myaew-zoom-toast-dot {
+  background: #f2c230 !important;
+  box-shadow: 0 0 8px rgba(242, 194, 48, 0.7) !important;
+}

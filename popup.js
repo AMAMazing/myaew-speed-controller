@@ -27,6 +27,8 @@
     showCustomHubBar: false,
     spoilerPreventionEnabled: false,
     spoilerCutoffDate: '',
+    videoZoomEnabled: true,
+    videoZoomFilled: false,
   };
 
   const BUILTIN_SECTIONS = [
@@ -76,7 +78,13 @@
   let activeCatalogCategory = 'all';
   let statusTimer = null;
 
-  const toggleIds = ['homescreenUI', 'mediaUI', 'speedController', 'spoilerPreventionEnabled'];
+  const toggleIds = [
+    'homescreenUI',
+    'mediaUI',
+    'videoZoomEnabled',
+    'speedController',
+    'spoilerPreventionEnabled',
+  ];
   const optionIds = [
     'hideHero',
     'hideFastChannel',
@@ -90,6 +98,9 @@
   const resetBtn = document.getElementById('reset-btn');
   const homescreenModeBadge = document.getElementById('badge-homescreenMode');
   const mediaScopeBadge = document.getElementById('badge-mediaScope');
+  const videoZoomBadge = document.getElementById('badge-videoZoom');
+  const videoZoomToggleBtn = document.getElementById('btn-videoZoom-toggle');
+  const videoZoomHint = document.getElementById('zoom-status-hint');
   const speedScopeBadge = document.getElementById('badge-speedScope');
   const spoilerDateBadge = document.getElementById('badge-spoilerDate');
   const spoilerDateInput = document.getElementById('input-spoilerCutoffDate');
@@ -278,6 +289,32 @@
     saveState();
   }
 
+  function renderVideoZoomControls() {
+    const enabled = Boolean(state.videoZoomEnabled);
+    const filled = enabled && Boolean(state.videoZoomFilled);
+
+    if (videoZoomBadge) {
+      if (!enabled) {
+        videoZoomBadge.textContent = 'Off';
+      } else {
+        videoZoomBadge.textContent = filled ? 'Filled' : 'Original';
+      }
+    }
+
+    if (videoZoomToggleBtn) {
+      videoZoomToggleBtn.textContent = filled ? 'Zoom Out (Fit)' : 'Zoom to Fill';
+      videoZoomToggleBtn.classList.toggle('active', filled);
+      videoZoomToggleBtn.setAttribute('aria-pressed', String(filled));
+    }
+
+    if (videoZoomHint) {
+      videoZoomHint.textContent = filled
+        ? 'Filled to screen edges — pinch in or click to zoom out'
+        : 'Pinch out on video to fill, pinch in to zoom out';
+      videoZoomHint.classList.toggle('is-filled', filled);
+    }
+  }
+
   function renderSpoilerControls() {
     const todayStr = getLocalTodayStr();
     const enabled = Boolean(state.spoilerPreventionEnabled);
@@ -348,6 +385,7 @@
       speedScopeBadge.textContent = state.speedScope === 'video' ? 'Video Only' : 'All MyAEW';
     }
 
+    renderVideoZoomControls();
     renderSpoilerControls();
 
     if (isCustom) renderBuilder();
@@ -367,6 +405,9 @@
       state[key] = input.checked;
       if (key === 'spoilerPreventionEnabled' && state[key] && !isValidDateStr(state.spoilerCutoffDate)) {
         state.spoilerCutoffDate = getLocalTodayStr();
+      }
+      if (key === 'videoZoomEnabled' && !state[key]) {
+        state.videoZoomFilled = false;
       }
       saveState();
     });
@@ -388,6 +429,12 @@
       state[key] = val;
       saveState();
     });
+  });
+
+  videoZoomToggleBtn?.addEventListener('click', () => {
+    if (!state.videoZoomEnabled) return;
+    state.videoZoomFilled = !state.videoZoomFilled;
+    saveState(state.videoZoomFilled ? 'Zoomed to fill' : 'Reset to original');
   });
 
   spoilerPrevBtn?.addEventListener('click', () => {
@@ -444,6 +491,11 @@
     if (merged.spoilerPreventionEnabled && !merged.spoilerCutoffDate) {
       merged.spoilerCutoffDate = getLocalTodayStr();
     }
+    merged.videoZoomEnabled =
+      rawSettings && typeof rawSettings.videoZoomEnabled === 'boolean'
+        ? rawSettings.videoZoomEnabled
+        : DEFAULT_SETTINGS.videoZoomEnabled;
+    merged.videoZoomFilled = Boolean(merged.videoZoomFilled);
     state = merged;
     discoveredSections = Array.isArray(rawDiscovered) ? rawDiscovered : [];
     render();

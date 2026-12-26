@@ -65,6 +65,7 @@ body {
 .feature-card.is-disabled .homescreen-body,
 .feature-card.is-disabled .card-suboptions,
 .feature-card.is-disabled .scope-row,
+.feature-card.is-disabled .zoom-body,
 .feature-card.is-disabled .spoiler-body { display: none; }
 
 .card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
@@ -161,6 +162,50 @@ body {
 }
 .seg-btn:hover { color: var(--text); }
 .seg-btn.active { background: var(--gold); color: #0b0b0d; }
+
+/* Zoom to Fill Controls */
+.zoom-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.zoom-toggle-btn {
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 5px 11px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.zoom-toggle-btn:hover {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+.zoom-toggle-btn.active {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: #0b0b0d;
+}
+.zoom-toggle-btn.active:hover {
+  color: #0b0b0d;
+  opacity: 0.92;
+}
+.zoom-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.zoom-hint {
+  font-size: 11px;
+  color: var(--muted);
+}
+.zoom-hint.is-filled {
+  color: var(--gold);
+  font-weight: 500;
+}
 
 /* Spoiler Prevention Controls */
 .spoiler-body {
